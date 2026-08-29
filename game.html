@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D Mario Platformer</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        canvas {
+            background-color: #5c94fc;
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 20px;
+            font-weight: bold;
+            text-shadow: 2px 2px 0 #000;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="ui">SCORE: <span id="score">0</span></div>
+    <canvas id="gameCanvas" width="800" height="450"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+
+// --- GAME PARAMETERS ---
+const GRAVITY = 0.5;
+const FRICTION = 0.85;
+
+// Inputs State
+const keys = {
+    right: false,
+    left: false,
+    up: false
+};
+
+// --- CLASSES ---
+class Player {
+    constructor() {
+        this.width = 30;
+        this.height = 40;
+        this.x = 100;
+        this.y = 200;
+        this.vx = 0;
+        this.vy = 0;
+        this.speed = 1.2;
+        this.jumpPower = -12;
+        this.grounded = false;
+        this.color = '#e52521'; // Mario Red
+    }
+
+    update(platforms) {
+        // Horizontal Physics
+        if (keys.right) this.vx += this.speed;
+        if (keys.left) this.vx -= this.speed;
+
+        this.vx *= FRICTION;
+        this.x += this.vx;
+
+        // Horizontal Collision
+        platforms.forEach(p => {
+            if (this.collidesWith(p)) {
+                if (this.vx > 0) this.x = p.x - this.width;
+                else if (this.vx < 0) this.x = p.x + p.width;
+                this.vx = 0;
+            }
+        });
+
+        // Vertical Physics
+        this.vy += GRAVITY;
+        this.y += this.vy;
+        this.grounded = false;
+
+        // Vertical Collision
+        platforms.forEach(p => {
+            if (this.collidesWith(p)) {
+                if (this.vy > 0) { // Landing
+                    this.y = p.y - this.height;
+                    this.vy = 0;
+                    this.grounded = true;
+                } else if (this.vy < 0) { // Hitting ceiling
+                    this.y = p.y + p.height;
+                    this.vy = 0;
+                }
+            }
+        });
+
+        // Jump Execution
+        if (keys.up && this.grounded) {
+            this.vy = this.jumpPower;
+            this.grounded = false;
+        }
+
+        // Fall Death Check (Reset)
+        if (this.y > canvas.height + 100) {
+            this.reset();
+        }
+    }
+
+    reset() {
+        this.x = 100;
+        this.y = 200;
+        this.vx = 0;
+        this.vy = 0;
+    }
+
+    collidesWith(rect) {
+        return this.x < rect.x + rect.width &&
+               this.x + this.width > rect.x &&
+               this.y < rect.y + rect.height &&
+               this.y + this.height > rect.y;
+    }
+
+    draw(cameraX) {
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x - cameraX, this.y, this.width, this.height);
+        
+        // Overlap Overall (Hat Indicator)
+        ctx.fillStyle = '#9b0000';
+        ctx.fillRect(this.x - cameraX, this.y, this.width, 10);
+    }
+}
+
+class Platform {
+    constructor(x, y, width, height, color = '#00a800') {
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.height = height;
+        this.color = color;
+    }
+
+    draw(cameraX) {
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x - cameraX, this.y, this.width, this.height);
+        // Border detail
+        ctx.strokeStyle = '#005800';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(this.x - cameraX, this.y, this.width, this.height);
+    }
+}
+
+class Coin {
+    constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.width = 16;
+        this.height = 16;
+        this.collected = false;
+    }
+
+    draw(cameraX) {
+        if (this.collected) return;
+        ctx.fillStyle = '#f8d800';
+        ctx.beginPath();
+        ctx.arc(this.x - cameraX + 8, this.y + 8, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#c8a000';
+        ctx.stroke();
+    }
+}
+
+class Goomba {
+    constructor(x, y, minX, maxX) {
+        this.x = x;
+        this.y = y;
+        this.width = 30;
+        this.height = 30;
+        this.vx = 1.5;
+        this.minX = minX;
+        this.maxX = maxX;
+        this.alive = true;
+    }
+
+    update() {
+        if (!this.alive) return;
+        this.x += this.vx;
+        if (this.x <= this.minX || this.x + this.width >= this.maxX) {
+            this.vx *= -1;
+        }
+    }
+
+    draw(cameraX) {
+        if (!this.alive) return;
+        ctx.fillStyle = '#a84400';
+        ctx.fillRect(this.x - cameraX, this.y, this.width, this.height);
+    }
+}
+
+// --- INITIALIZATION ---
+const player = new Player();
+let score = 0;
+
+// Level Setup
+const platforms = [
+    new Platform(0, 400, 700, 50, '#e75910'),
+    new Platform(800, 400, 800, 50, '#e75910'),
+    new Platform(1700, 400, 600, 50, '#e75910'),
+    
+    // Elevated platforms
+    new Platform(250, 300, 120, 20),
+    new Platform(450, 220, 120, 20),
+    new Platform(650, 300, 100, 20),
+    new Platform(950, 280, 150, 20),
+    new Platform(1200, 200, 150, 20),
+    new Platform(1450, 300, 120, 20),
+    
+    // Flagpole Platform
+    new Platform(2100, 150, 40, 250, '#f8d800')
+];
+
+const coins = [
+    new Coin(280, 260), new Coin(300, 260),
+    new Coin(480, 180), new Coin(500, 180),
+    new Coin(1000, 240), new Coin(1020, 240),
+    new Coin(1250, 160), new Coin(1280, 160)
+];
+
+const enemies = [
+    new Goomba(400, 370, 200, 650),
+    new Goomba(1000, 370, 850, 1500),
+    new Goomba(1300, 170, 1200, 1340)
+];
+
+let cameraX = 0;
+
+// --- INPUT LISTENERS ---
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+    if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = true;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') keys.up = true;
+});
+
+window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+    if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = false;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') keys.up = false;
+});
+
+// --- GAME LOOP ---
+function loop() {
+    // 1. Update State
+    player.update(platforms);
+
+    // Smooth Side-Scrolling Camera Tracking
+    if (player.x > cameraX + 300) {
+        cameraX = player.x - 300;
+    } else if (player.x < cameraX + 100 && cameraX > 0) {
+        cameraX = player.x - 100;
+    }
+    if (cameraX < 0) cameraX = 0;
+
+    // Coin Collisions
+    coins.forEach(coin => {
+        if (!coin.collected && player.collidesWith(coin)) {
+            coin.collected = true;
+            score += 100;
+            scoreEl.textContent = score;
+        }
+    });
+
+    // Enemy Collisions & Stomping Logic
+    enemies.forEach(enemy => {
+        if (!enemy.alive) return;
+        enemy.update();
+
+        if (player.collidesWith(enemy)) {
+            // Check if Mario stomped from above
+            if (player.vy > 0 && player.y + player.height - player.vy <= enemy.y + 10) {
+                enemy.alive = false;
+                player.vy = -8; // Bounce off enemy
+                score += 200;
+                scoreEl.textContent = score;
+            } else {
+                // Mario gets hit
+                player.reset();
+            }
+        }
+    });
+
+    // 2. Render Graphics
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw Entities
+    platforms.forEach(p => p.draw(cameraX));
+    coins.forEach(c => c.draw(cameraX));
+    enemies.forEach(e => e.draw(cameraX));
+    player.draw(cameraX);
+
+    requestAnimationFrame(loop);
+}
+
+// Start Game Loop
+loop();
+</script>
+
+</body>
+</html>
